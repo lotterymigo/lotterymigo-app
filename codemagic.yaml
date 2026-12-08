@@ -1,0 +1,54 @@
+# Codemagic — cloud builds for iOS + Android. No Mac needed.
+# Free tier: 500 macOS build minutes/month (enough for test builds).
+# Docs: https://docs.codemagic.io/
+#
+# SETUP (one time, in the Codemagic web dashboard at codemagic.io):
+#  1. Sign in with GitHub and add this repo (or connect the project folder).
+#  2. iOS signing: Codemagic > Team settings > iOS code signing — add your
+#     Apple Developer certificate + provisioning profile (Codemagic can fetch
+#     them from App Store Connect automatically once you connect it).
+#     You MUST have an Apple Developer Program membership ($99/yr) for this.
+#  3. Android signing: upload a keystore, or let Codemagic generate one.
+#     (Play Console $25 one-time is paid separately, in the Play Console.)
+#
+# WORKFLOWS:
+#  - ios-workflow: builds an .ipa on Codemagic's Mac. Needs iOS signing set up.
+#  - android-workflow: builds an .aab (release) for the Play Store.
+# Both run `flutter analyze` first and fail the build if it is not clean.
+
+workflows:
+  ios-workflow:
+    name: iOS
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Analyze
+        script: flutter analyze
+      - name: Get packages
+        script: flutter pub get
+      - name: Build IPA
+        script: |
+          flutter build ipa --release \
+            --export-options-plist=$HOME/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/ipa/*.dSYM.zip
+
+  android-workflow:
+    name: Android
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      java: 17
+    scripts:
+      - name: Analyze
+        script: flutter analyze
+      - name: Get packages
+        script: flutter pub get
+      - name: Build AAB
+        script: flutter build appbundle --release
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab

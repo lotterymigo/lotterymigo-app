@@ -1,0 +1,16 @@
+{
+ "source": "powerball.com and megamillions.com (official sites)",
+ "fetchedAt": "2026-11-14T02:05:25.743Z",
+ "games": {
+  "POWERBALL": {
+   "jackpot": "$63 Million",
+   "cashValue": "$26.3 Million",
+   "nextDrawDate": "2026-11-14"
+  },
+  "MEGAMILLIONS": {
+   "jackpot": "$555 Million",
+   "cashValue": "$235.2 Million",
+   "nextDrawDate": "2026-11-13"
+  }
+ }
+}
