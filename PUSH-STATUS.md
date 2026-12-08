@@ -73,3 +73,41 @@ Last updated: 2026-12-07 (evening, MST). Account: `lotterymigo` (GitHub account_
 - One more `create_repository` attempt via connector (approval granted): `POST https://api.github.com/user/repos: 403 Resource not accessible by integration` — identical error, third time.
 - Nothing was pushed; no files landed anywhere. `lotterymigo/lotterymigo` untouched. Local repo unchanged: main @ f89db78 (PUSH-STATUS.md itself has an uncommitted edit).
 - Next step unchanged: Nabin creates the empty repo himself on github.com/lotterymigo, then selects it in the app install. The 403 means the integration still has no create/write access on this account — the install either went to a different account or was repo-scoped to the existing repo only.
+
+## 2026-12-08 05:04 UTC — PUSHED ✅
+- Nabin created the empty repo himself; snapshot push succeeded.
+- Repo: https://github.com/lotterymigo/lotterymigo-app (public, main)
+- Commit: 18b9084ce09069e721b7361fedf8bd6db12dbf7f ("LotteryMigo Flutter app — initial scaffold")
+- Verified by reading back README.md, pubspec.yaml (v1.0.0+1), codemagic.yaml; head matches.
+- 108 text files pushed. NOT carried (connector snapshot is UTF-8 only): 36 binary files — 5 Android launcher PNGs, 15 iOS app-icon PNGs, 3 iOS launch-image PNGs, 7 macOS icon PNGs, 5 web icons/favicon PNGs, 1 Windows app_icon.ico. Add via plain `git push` or GitHub web UI.
+- Also not tracked locally (gitignored): android/gradle/wrapper/gradle-wrapper.jar — Codemagic Android build may need it added; check on first android-workflow run.
+- lotterymigo/lotterymigo untouched. Next: Codemagic sign-in with GitHub (lotterymigo), add repo, set up signing.
+
+## Codemagic readiness — Dec 7, 2026 (local commit 52e7303, NOT pushed yet)
+- iOS export-options fix: added `ios_signing` block (distribution_type app_store,
+  bundle_identifier com.lotterymigo.lotterymigo) + `xcode-project use-profiles`
+  step before `flutter build ipa`. The plist path is now the Codemagic-documented
+  /Users/builder/export_options.plist. The old flag failed because nothing
+  generated the plist. Nabin's part: add the App Store Connect API key under
+  Team settings > Integrations > Developer Portal (needs active $99/yr Apple
+  Developer membership).
+- Android: added `flutter build apk --release` step + .apk artifact (quick phone
+  test install) alongside the .aab for the Play Store.
+- gradle-wrapper.jar: FIXED — added `!gradle-wrapper.jar` to android/.gitignore
+  and force-tracked the jar (Codemagic KB: "Always commit Gradle wrapper files").
+  It was ignored by Flutter's default template, not missing.
+- Missing icons: CONFIRMED still absent from GitHub (mipmap-xxxhdpi dir 404s).
+  All 36 are Flutter DEFAULT icons (blue "F" logo) — they unblock the build but
+  should be replaced with a real LotteryMigo logo before store submission.
+  Do the builds BLOCK without them? YES — AndroidManifest references
+  @mipmap/ic_launcher and the iOS AppIcon Contents.json references its files,
+  so both builds fail until the icons land. Prepared `missing-icons.zip`
+  (36 files, paths preserved, gitignored helper) for upload via GitHub web UI
+  or a plain git push.
+- Verified locally: `flutter analyze` clean (8 info-level deprecation notes only,
+  exit 0), tests pass, `flutter build web` succeeds. No local APK/IPA attempted
+  (gradle downloads proxy-blocked on this machine — known).
+- Guide: CODEMAGIC-GUIDE.md (tap-by-tap: sign in as lotterymigo, add repo,
+  iOS signing, Android keystore, run android-workflow first, then ios-workflow).
+- Next: push local commit 52e7303 (+ CODEMAGIC-GUIDE.md + missing-icons.zip upload)
+  to GitHub, then Nabin signs into Codemagic.

@@ -3,17 +3,27 @@
 # Docs: https://docs.codemagic.io/
 #
 # SETUP (one time, in the Codemagic web dashboard at codemagic.io):
-#  1. Sign in with GitHub and add this repo (or connect the project folder).
-#  2. iOS signing: Codemagic > Team settings > iOS code signing — add your
-#     Apple Developer certificate + provisioning profile (Codemagic can fetch
-#     them from App Store Connect automatically once you connect it).
-#     You MUST have an Apple Developer Program membership ($99/yr) for this.
-#  3. Android signing: upload a keystore, or let Codemagic generate one.
+#  1. Sign in with GitHub (as lotterymigo) and add the lotterymigo-app repo.
+#  2. iOS signing: Team settings > Integrations > Developer Portal — add your
+#     App Store Connect API key (Issuer ID + Key ID + .p8 key). You MUST have
+#     an Apple Developer Program membership ($99/yr) for this.
+#     The ios_signing block below then lets Codemagic fetch the certificate
+#     and provisioning profile for bundle ID com.lotterymigo.lotterymigo,
+#     and `xcode-project use-profiles` writes the export options plist that
+#     `flutter build ipa` needs. (That is the fix for the old
+#     --export-options-plist=$HOME/export_options.plist failure: the file
+#     never existed because nothing generated it.)
+#  3. Android signing: Codemagic > workflow settings > Android code signing
+#     — upload your keystore or let Codemagic generate one. The .aab from
+#     the android-workflow is what goes to the Play Store.
 #     (Play Console $25 one-time is paid separately, in the Play Console.)
+#     Without signing set up, `flutter build apk` still produces a test APK
+#     signed with debug keys — installable on a phone for testing only.
 #
 # WORKFLOWS:
 #  - ios-workflow: builds an .ipa on Codemagic's Mac. Needs iOS signing set up.
-#  - android-workflow: builds an .aab (release) for the Play Store.
+#  - android-workflow: builds an .aab (Play Store) AND an .apk (quick test
+#    install on an Android phone).
 # Both run `flutter analyze` first and fail the build if it is not clean.
 
 workflows:
@@ -21,6 +31,9 @@ workflows:
     name: iOS
     max_build_duration: 60
     environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.lotterymigo.lotterymigo
       flutter: stable
       xcode: latest
       cocoapods: default
@@ -29,10 +42,12 @@ workflows:
         script: flutter analyze
       - name: Get packages
         script: flutter pub get
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
       - name: Build IPA
         script: |
           flutter build ipa --release \
-            --export-options-plist=$HOME/export_options.plist
+            --export-options-plist=/Users/builder/export_options.plist
     artifacts:
       - build/ios/ipa/*.ipa
       - build/ios/ipa/*.dSYM.zip
@@ -48,7 +63,10 @@ workflows:
         script: flutter analyze
       - name: Get packages
         script: flutter pub get
-      - name: Build AAB
+      - name: Build AAB (Play Store)
         script: flutter build appbundle --release
+      - name: Build APK (quick test install)
+        script: flutter build apk --release
     artifacts:
       - build/app/outputs/bundle/release/*.aab
+      - build/app/outputs/flutter-apk/*.apk
