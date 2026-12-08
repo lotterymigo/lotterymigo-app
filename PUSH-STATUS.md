@@ -111,3 +111,35 @@ Last updated: 2026-12-07 (evening, MST). Account: `lotterymigo` (GitHub account_
   iOS signing, Android keystore, run android-workflow first, then ios-workflow).
 - Next: push local commit 52e7303 (+ CODEMAGIC-GUIDE.md + missing-icons.zip upload)
   to GitHub, then Nabin signs into Codemagic.
+
+## 2026-12-08 ~05:55 UTC — Codemagic fixes pushed (text only)
+- Snapshot push landed as commit a4d7b319ba12b087024ba5cf9597ecd41d6197e9 on main
+  (5 files: .gitignore, CODEMAGIC-GUIDE.md, PUSH-STATUS.md,
+  android/.gitignore, codemagic.yaml). First attempt was interrupted by a
+  service restart and did NOT land (head stayed 18b9084); retry succeeded.
+- Verified by reading back from GitHub: codemagic.yaml contains ios_signing
+  block (distribution_type app_store), `xcode-project use-profiles`,
+  /Users/builder/export_options.plist, `flutter build appbundle --release`
+  AND `flutter build apk --release`.
+- Divergence note: no plain `git push`/rebase was possible — the local repo
+  has no git remote and the connector forbids credential-embedded git auth.
+  The snapshot push is the reconciliation: it created a new commit on top of
+  GitHub head 18b9084 with the contents of local commits 52e7303 + e5dea7e.
+  Local git log still shows those commits; their file contents are now on
+  GitHub in a4d7b31. No work lost on either side.
+- NOT on GitHub (binary — connector carries UTF-8 text only; create_or_update_file
+  also takes a text string, so binary upload via the connector is impossible):
+  - android/gradle/wrapper/gradle-wrapper.jar (53 KB, tracked locally)
+  - all 36 icons in missing-icons.zip (Flutter default blue-"F" icons)
+  Verified absent by read-back: gradle-wrapper.jar and
+  android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png both 404 on GitHub.
+- Fallback for the binaries: upload via the GitHub web UI
+  (repo > Add file > Upload files, preserving folder paths from
+  missing-icons.zip; gradle-wrapper.jar to android/gradle/wrapper/), or a
+  plain `git push` from a machine with git remote access.
+- Next step: Nabin signs into Codemagic as lotterymigo, adds the repo, sets
+  up signing, runs android-workflow first. NOTE: Codemagic builds will fail
+  until the 36 icons land (AndroidManifest references @mipmap/ic_launcher;
+  iOS AppIcon Contents.json references its files). gradle-wrapper.jar may
+  also be needed for the Android build — Codemagic can regenerate the
+  wrapper, but committing it is the documented-safe path.

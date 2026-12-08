@@ -8,9 +8,13 @@ import 'package:flutter/material.dart';
 import '../data_service.dart';
 import '../models.dart';
 import '../widgets.dart';
+import 'scanner_screen.dart';
 
 class CheckerScreen extends StatefulWidget {
-  const CheckerScreen({super.key});
+  /// Numbers pre-filled by the ticket scanner (5 whites + special).
+  final List<int>? initialNumbers;
+
+  const CheckerScreen({super.key, this.initialNumbers});
 
   @override
   State<CheckerScreen> createState() => _CheckerScreenState();
@@ -27,9 +31,37 @@ class _CheckerScreenState extends State<CheckerScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialNumbers != null &&
+        widget.initialNumbers!.length == 6) {
+      for (var i = 0; i < 6; i++) {
+        _controllers[i].text = '${widget.initialNumbers![i]}';
+      }
+    }
     DataService.loadDraws().then((r) {
       if (mounted) setState(() => _games = r.games);
     });
+  }
+
+  Future<void> _scanTicket() async {
+    if (_games == null) return;
+    final numbers = await Navigator.of(context).push<List<int>>(
+      MaterialPageRoute(
+        builder: (_) => ScannerScreen(game: _game),
+      ),
+    );
+    if (numbers == null || numbers.length != 6 || !mounted) return;
+    setState(() {
+      for (var i = 0; i < 6; i++) {
+        _controllers[i].text = '${numbers[i]}';
+      }
+      _results = [];
+      _checked = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Scanned numbers filled in — check them, then tap Check.'),
+      ),
+    );
   }
 
   @override
@@ -147,10 +179,21 @@ class _CheckerScreenState extends State<CheckerScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: _check,
-            icon: const Icon(Icons.search),
-            label: const Text('Check against loaded draws'),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _check,
+                icon: const Icon(Icons.search),
+                label: const Text('Check against loaded draws'),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: _scanTicket,
+                icon: const Icon(Icons.camera_alt),
+                label: const Text('Scan ticket'),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           if (_checked)

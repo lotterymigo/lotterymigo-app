@@ -5,14 +5,20 @@
 
 import 'package:flutter/material.dart';
 
+import 'notifications.dart';
 import 'screens/checker_screen.dart';
 import 'screens/drum_screen.dart';
 import 'screens/favorites_screen.dart';
 import 'screens/generator_screen.dart';
 import 'screens/heatmap_screen.dart';
+import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Local draw-night reminders only — no server, no Firebase yet.
+  await NotificationService.init();
+  await NotificationService.rescheduleIfEnabled();
   runApp(const LotteryMigoApp());
 }
 
@@ -49,6 +55,7 @@ class _MainNavState extends State<MainNav> {
     DrumScreen(),
     HeatmapScreen(),
     CheckerScreen(),
+    HistoryScreen(),
     FavoritesScreen(),
   ];
 
@@ -68,6 +75,7 @@ class _MainNavState extends State<MainNav> {
           BottomNavigationBarItem(icon: Icon(Icons.circle), label: 'Drum'),
           BottomNavigationBarItem(icon: Icon(Icons.grid_on), label: 'Heatmap'),
           BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Checker'),
+          BottomNavigationBarItem(icon: Icon(Icons.history), label: 'History'),
           BottomNavigationBarItem(icon: Icon(Icons.favorite), label: 'Saved'),
         ],
       ),

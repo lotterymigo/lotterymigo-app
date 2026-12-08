@@ -5,7 +5,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data_service.dart';
+import '../draw_schedule.dart';
 import '../models.dart';
+import '../notifications.dart';
 import '../widgets.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -19,6 +21,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, GameData>? _games;
   Map<String, JackpotInfo>? _jackpots;
   bool _live = false;
+  bool _remindersEnabled = false;
   Timer? _timer;
   DateTime _now = DateTime.now();
 
@@ -26,6 +29,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _load();
+    NotificationService.isEnabled().then((v) {
+      if (mounted) setState(() => _remindersEnabled = v);
+    });
     _timer = Timer.periodic(
         const Duration(seconds: 1), (_) => setState(() => _now = DateTime.now()));
   }
@@ -47,21 +53,24 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// Next draw: Powerball Mon/Wed/Sat, Mega Millions Tue/Fri, 11:00 PM ET.
-  /// We only know the next draw DATE from the jackpot feed; the countdown
-  /// targets 11:00 PM ET on that date (converted to local time).
-  DateTime? _nextDrawTime(String? dateStr) {
-    if (dateStr == null || dateStr.isEmpty) return null;
-    final parts = dateStr.split('-');
-    if (parts.length != 3) return null;
-    // ET is UTC-5 in winter (EST); draw at 23:00 ET.
-    final utc = DateTime.utc(
-      int.parse(parts[0]),
-      int.parse(parts[1]),
-      int.parse(parts[2]),
-      23 + 5,
-    );
-    return utc.toLocal();
+  /// Next draw: real schedule — Powerball Mon/Wed/Sat ~10:59 PM ET,
+  /// Mega Millions Tue/Fri ~11:00 PM ET (DST-aware, converted to local).
+  /// Falls back to the jackpot feed's next draw date if the schedule
+  /// cannot be computed.
+  DateTime? _nextDrawTime(String key, String? dateStr) {
+    try {
+      return nextDrawLocal(key, _now);
+    } catch (_) {
+      if (dateStr == null || dateStr.isEmpty) return null;
+      final parts = dateStr.split('-');
+      if (parts.length != 3) return null;
+      return DateTime(
+        int.parse(parts[0]),
+        int.parse(parts[1]),
+        int.parse(parts[2]),
+        23,
+      );
+    }
   }
 
   String _countdown(DateTime target) {
@@ -104,6 +113,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 for (final key in ['POWERBALL', 'MEGAMILLIONS'])
                   if (games.containsKey(key))
                     _jackpotCard(key, games[key]!),
+                Card(
+                  margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: SwitchListTile(
+                    title: const Text('Draw-night reminders'),
+                    subtitle: const Text(
+                      'A reminder 1 hour before each Powerball and Mega '
+                      'Millions draw. Local only — no account, no server.',
+                    ),
+                    secondary: const Icon(Icons.notifications),
+                    value: _remindersEnabled,
+                    onChanged: (v) async {
+                      await NotificationService.setEnabled(v);
+                      if (mounted) setState(() => _remindersEnabled = v);
+                    },
+                  ),
+                ),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(
@@ -149,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _jackpotCard(String key, GameData game) {
     final jp = _jackpots?[key];
-    final target = _nextDrawTime(jp?.nextDrawDate);
+    final target = _nextDrawTime(key, jp?.nextDrawDate);
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       color: key == 'POWERBALL' ? Colors.red.shade50 : Colors.blue.shade50,
@@ -183,7 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             if (jp != null)
               Text(
-                'Next draw date: ${jp.nextDrawDate}',
+                'Next draw date: ${jp.nextDrawDate} · ${drawTimeLabel(key)}',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
               ),
           ],
