@@ -20,6 +20,14 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    lint {
+        // Release lint (lintVital) crashes on camera_android_camerax with newer
+        // AGP: NoSuchMethodError List.removeLast() in lint's JavaDocParser.
+        // The release build does not need the lint gate; Codemagic build #5
+        // failed on this (Dec 11, 2026).
+        checkReleaseBuilds = false
+    }
+
     // (desugar library added in the dependencies block after the android block)
 
     defaultConfig {
