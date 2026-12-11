@@ -6,7 +6,10 @@ plugins {
 
 android {
     namespace = "com.lotterymigo.lotterymigo"
-    compileSdk = flutter.compileSdkVersion
+    // androidx.core 1.19.0 (pulled in by the Flutter 3.50 toolchain) requires
+    // compiling against Android API 37+. Flutter's default is still 36, so
+    // pin it here; Codemagic build #2 failed on this (Dec 11, 2026).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
