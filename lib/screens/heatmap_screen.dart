@@ -1,7 +1,7 @@
 // Heatmap & Charts: per-number frequency heatmap + top/least-drawn lists,
 // computed from the loaded draw archive.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data_service.dart';
 import '../models.dart';

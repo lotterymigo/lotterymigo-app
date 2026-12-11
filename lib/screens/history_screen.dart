@@ -1,7 +1,7 @@
 // Draw History: every loaded draw per game (date, numbers, multiplier).
 // Reuses the data DataService already fetches — no extra network calls.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data_service.dart';
 import '../models.dart';

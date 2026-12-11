@@ -3,7 +3,7 @@
 // Pure stats — it never claims a prize, because prizes depend on the
 // official rules and the exact draw.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data_service.dart';
 import '../models.dart';

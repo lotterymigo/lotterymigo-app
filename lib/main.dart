@@ -3,7 +3,7 @@
 // Data: live lotterymigo.com JSON, bundled sample fallback (see data_service.dart).
 // Ads: disabled by design in this scaffold (see ads.dart).
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'notifications.dart';
 import 'screens/checker_screen.dart';
