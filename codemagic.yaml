@@ -56,6 +56,8 @@ workflows:
     name: Android
     max_build_duration: 60
     environment:
+      android_signing:
+        - lotterymigo_keystore
       flutter: stable
       java: 17
     scripts:
