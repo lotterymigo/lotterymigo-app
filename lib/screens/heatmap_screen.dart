@@ -86,7 +86,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
               'Frequency across ${_game.draws.length} loaded draws '
-              '(${_game.drawCount} total in archive). Hotter = drawn more often.',
+              '(${_game.drawCount} total in archive). Hotter = drawn more often. '
+              'Orange = most frequent, blue = longest wait.',
               style: const TextStyle(fontSize: 12),
             ),
           ),
@@ -133,8 +134,18 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       },
                     ),
                   ),
-                  _topList('Most drawn', sorted.take(5).toList()),
-                  _topList('Least drawn', sorted.reversed.take(5).toList()),
+                  _topList(
+                    'Most frequent (hot)',
+                    sorted.take(5).toList(),
+                    ballColor: Colors.deepOrange.shade700,
+                    ballBorder: Colors.deepOrange.shade900,
+                  ),
+                  _topList(
+                    'Longest wait (least drawn)',
+                    sorted.reversed.take(5).toList(),
+                    ballColor: Colors.blue.shade700,
+                    ballBorder: Colors.blue.shade900,
+                  ),
                   const SizedBox(height: 16),
                 ],
               ),
@@ -145,19 +156,38 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     );
   }
 
-  Widget _topList(String title, List<MapEntry<int, int>> entries) {
+  Widget _topList(String title, List<MapEntry<int, int>> entries,
+      {required Color ballColor, required Color ballBorder}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Row(
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: ballColor,
+                  border: Border.all(color: ballBorder, width: 1.5),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(title,
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold, color: ballColor)),
+            ],
+          ),
+          const SizedBox(height: 4),
           for (final e in entries)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 children: [
-                  Ball(e.key, size: 30),
+                  Ball(e.key,
+                      size: 30, color: ballColor, borderColor: ballBorder),
                   const SizedBox(width: 8),
                   Text('${e.value} times'),
                 ],

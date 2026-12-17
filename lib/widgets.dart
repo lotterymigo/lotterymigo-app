@@ -9,7 +9,19 @@ class Ball extends StatelessWidget {
   final bool special;
   final double size;
 
-  const Ball(this.number, {super.key, this.special = false, this.size = 38});
+  /// Optional fill override (e.g. hot/cold stats colors). When set, the
+  /// number renders white for contrast unless [textColor] says otherwise.
+  final Color? color;
+  final Color? borderColor;
+  final Color? textColor;
+
+  const Ball(this.number,
+      {super.key,
+      this.special = false,
+      this.size = 38,
+      this.color,
+      this.borderColor,
+      this.textColor});
 
   @override
   Widget build(BuildContext context) {
@@ -19,9 +31,10 @@ class Ball extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: special ? Colors.red.shade700 : Colors.white,
+        color: color ?? (special ? Colors.red.shade700 : Colors.white),
         border: Border.all(
-          color: special ? Colors.red.shade900 : Colors.grey.shade400,
+          color: borderColor ??
+              (special ? Colors.red.shade900 : Colors.grey.shade400),
           width: 1.5,
         ),
         boxShadow: const [
@@ -33,7 +46,8 @@ class Ball extends StatelessWidget {
         style: TextStyle(
           fontWeight: FontWeight.bold,
           fontSize: size * 0.38,
-          color: special ? Colors.white : Colors.black87,
+          color: textColor ??
+              ((special || color != null) ? Colors.white : Colors.black87),
         ),
       ),
     );
