@@ -151,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         DrawRow(
                           draw: d,
                           specialLabel: games[key]!.specialLabel,
+                          gameKey: key,
                         ),
                     ],
                 const SizedBox(height: 16),

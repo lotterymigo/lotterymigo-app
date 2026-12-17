@@ -225,7 +225,8 @@ class _CheckerScreenState extends State<CheckerScreen> {
                       spacing: 4,
                       children: [
                         for (final n in r.draw.whites) Ball(n, size: 28),
-                        Ball(r.draw.special, special: true, size: 28),
+                        Ball(r.draw.special,
+                            special: true, size: 28, gameKey: _gameKey),
                       ],
                     ),
                   ),

@@ -9,6 +9,10 @@ class Ball extends StatelessWidget {
   final bool special;
   final double size;
 
+  /// Game key ('POWERBALL' / 'MEGAMILLIONS') for the special ball color:
+  /// red Powerball, gold Mega Ball. Null defaults to red.
+  final String? gameKey;
+
   /// Optional fill override (e.g. hot/cold stats colors). When set, the
   /// number renders white for contrast unless [textColor] says otherwise.
   final Color? color;
@@ -19,9 +23,12 @@ class Ball extends StatelessWidget {
       {super.key,
       this.special = false,
       this.size = 38,
+      this.gameKey,
       this.color,
       this.borderColor,
       this.textColor});
+
+  bool get _isMegaBall => special && gameKey == 'MEGAMILLIONS';
 
   @override
   Widget build(BuildContext context) {
@@ -31,10 +38,19 @@ class Ball extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: color ?? (special ? Colors.red.shade700 : Colors.white),
+        color: color ??
+            (special
+                ? (_isMegaBall
+                    ? const Color(0xFFF5B000)
+                    : Colors.red.shade700)
+                : Colors.white),
         border: Border.all(
           color: borderColor ??
-              (special ? Colors.red.shade900 : Colors.grey.shade400),
+              (special
+                  ? (_isMegaBall
+                      ? const Color(0xFFB97E00)
+                      : Colors.red.shade900)
+                  : Colors.grey.shade400),
           width: 1.5,
         ),
         boxShadow: const [
@@ -47,7 +63,11 @@ class Ball extends StatelessWidget {
           fontWeight: FontWeight.bold,
           fontSize: size * 0.38,
           color: textColor ??
-              ((special || color != null) ? Colors.white : Colors.black87),
+              (_isMegaBall
+                  ? Colors.black87
+                  : ((special || color != null)
+                      ? Colors.white
+                      : Colors.black87)),
         ),
       ),
     );
@@ -79,8 +99,13 @@ class DisclaimerBanner extends StatelessWidget {
 class DrawRow extends StatelessWidget {
   final Draw draw;
   final String specialLabel;
+  final String? gameKey;
 
-  const DrawRow({super.key, required this.draw, required this.specialLabel});
+  const DrawRow(
+      {super.key,
+      required this.draw,
+      required this.specialLabel,
+      this.gameKey});
 
   @override
   Widget build(BuildContext context) {
@@ -111,12 +136,12 @@ class DrawRow extends StatelessWidget {
               runSpacing: 6,
               children: [
                 for (final n in draw.whites) Ball(n),
-                Ball(draw.special, special: true),
+                Ball(draw.special, special: true, gameKey: gameKey),
               ],
             ),
             const SizedBox(height: 4),
             Text(
-              'Red ball = $specialLabel',
+              '${gameKey == 'MEGAMILLIONS' ? 'Gold' : 'Red'} $specialLabel',
               style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
             ),
           ],

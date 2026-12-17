@@ -146,7 +146,7 @@ class _DrumScreenState extends State<DrumScreen> {
             children: [
               for (var i = 0; i < _revealed.length; i++)
                 Ball(_revealed[i],
-                    special: i == 5, size: 42),
+                    special: i == 5, size: 42, gameKey: _gameKey),
               for (var i = _revealed.length; i < 6; i++)
                 Container(
                   width: 42,

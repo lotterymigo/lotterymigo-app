@@ -49,11 +49,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
               runSpacing: 6,
               children: [
                 for (final n in draw.whites) Ball(n),
-                Ball(draw.special, special: true),
+                Ball(draw.special, special: true, gameKey: game.key),
               ],
             ),
             const SizedBox(height: 12),
-            Text('Red ball = ${game.specialLabel}'),
+            Text(
+                '${game.key == 'MEGAMILLIONS' ? 'Gold' : 'Red'} ${game.specialLabel}'),
             if (draw.multiplier != null)
               Text('Multiplier: x${draw.multiplier}'),
             const SizedBox(height: 8),
@@ -133,6 +134,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   child: DrawRow(
                     draw: draw,
                     specialLabel: game.specialLabel,
+                    gameKey: game.key,
                   ),
                 );
               },

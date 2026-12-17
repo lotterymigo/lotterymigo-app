@@ -197,7 +197,8 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
                           const SizedBox(width: 4),
                         ],
                         const SizedBox(width: 6),
-                        Ball(set[5], special: true, size: 34),
+                        Ball(set[5],
+                            special: true, size: 34, gameKey: _gameKey),
                         const Spacer(),
                         IconButton(
                           icon: const Icon(Icons.favorite_border),
