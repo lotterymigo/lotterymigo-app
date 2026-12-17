@@ -26,11 +26,27 @@ class _DrumScreenState extends State<DrumScreen> {
   bool _spinning = false;
   Timer? _timer;
 
+  /// Six distinct balls shown inside the drum while it is idle, so the
+  /// drum is never blank before the first spin.
+  List<int> _idleBalls() {
+    final rng = Random();
+    final balls = <int>{};
+    while (balls.length < 6) {
+      balls.add(rng.nextInt(_game.whiteMax) + 1);
+    }
+    return balls.toList();
+  }
+
   @override
   void initState() {
     super.initState();
     DataService.loadDraws().then((r) {
-      if (mounted) setState(() => _games = r.games);
+      if (mounted) {
+        setState(() {
+          _games = r.games;
+          _shuffled = _idleBalls();
+        });
+      }
     });
   }
 
@@ -54,16 +70,14 @@ class _DrumScreenState extends State<DrumScreen> {
     setState(() {
       _spinning = true;
       _revealed = [];
-      _shuffled = List.generate(
-          6, (_) => rng.nextInt(_game.whiteMax) + 1);
+      _shuffled = _idleBalls();
     });
     var ticks = 0;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 120), (t) {
       ticks++;
       setState(() {
-        _shuffled = List.generate(
-            6, (_) => Random().nextInt(_game.whiteMax) + 1);
+        _shuffled = _idleBalls();
         // Reveal one ball every 6 ticks (~0.7s).
         if (ticks % 6 == 0 && _revealed.length < target.length) {
           _revealed.add(target[_revealed.length]);
@@ -100,6 +114,7 @@ class _DrumScreenState extends State<DrumScreen> {
               onChanged: (v) => setState(() {
                 _gameKey = v!;
                 _revealed = [];
+                _shuffled = _idleBalls();
               }),
             ),
           ),

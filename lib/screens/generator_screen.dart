@@ -45,25 +45,52 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     return [...sorted, rng.nextInt(_game.specialMax) + 1];
   }
 
-  List<int> _frequentSet() {
+  /// Weighted pick of [count] distinct numbers from the most frequent
+  /// [poolSize] entries, weighted by how often each was drawn. Sampling
+  /// (instead of always taking the top 5) means each generated set is
+  /// different — the old version returned the identical set 5 times.
+  List<int> _weightedPick(
+      Map<int, int> freq, int poolSize, int count, Random rng) {
+    final pool = freq.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final candidates = pool.take(poolSize).toList();
+    final picked = <int>[];
+    while (picked.length < count && candidates.isNotEmpty) {
+      final totalWeight =
+          candidates.fold<int>(0, (sum, e) => sum + e.value);
+      var roll = rng.nextInt(totalWeight);
+      var index = 0;
+      while (roll >= candidates[index].value) {
+        roll -= candidates[index].value;
+        index++;
+      }
+      picked.add(candidates.removeAt(index).key);
+    }
+    return picked;
+  }
+
+  List<int> _frequentSet(Random rng) {
     final wf = _game.whiteFrequency();
     final sf = _game.specialFrequency();
-    final topWhites = wf.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final whites = topWhites.take(5).map((e) => e.key).toList()..sort();
-    final topSpecial = sf.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return [...whites, topSpecial.first.key];
+    if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
+    final whites = _weightedPick(wf, 15, 5, rng)..sort();
+    final special = _weightedPick(sf, 5, 1, rng).first;
+    return [...whites, special];
   }
 
   void _generate() {
     final rng = Random();
-    setState(() {
-      _sets = List.generate(
-        5,
-        (_) => _mode == 'frequent' ? _frequentSet() : _randomSet(rng),
-      );
-    });
+    final sets = <List<int>>[];
+    final seen = <String>{};
+    var attempts = 0;
+    // Always produce 5 distinct sets, whichever mode is selected.
+    while (sets.length < 5 && attempts < 100) {
+      attempts++;
+      final set =
+          _mode == 'frequent' ? _frequentSet(rng) : _randomSet(rng);
+      if (seen.add(set.join(','))) sets.add(set);
+    }
+    setState(() => _sets = sets);
   }
 
   Future<void> _saveSet(List<int> set) async {
