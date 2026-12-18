@@ -187,7 +187,7 @@ class _DrumScreenState extends State<DrumScreen> {
                             width: 110,
                             height: 34,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.55),
+                              color: Colors.white.withValues(alpha: 0.55),
                               borderRadius: BorderRadius.circular(20),
                             ),
                           ),
