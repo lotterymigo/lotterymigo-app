@@ -25,13 +25,14 @@ class _DrumScreenState extends State<DrumScreen> {
   List<int> _shuffled = [];
   bool _spinning = false;
   Timer? _timer;
+  int _phase = 0;
 
-  /// Six distinct balls shown inside the drum while it is idle, so the
-  /// drum is never blank before the first spin.
+  /// 24 distinct balls filling the drum, idle and spinning, so it
+  /// looks like a real lottery drum instead of an empty circle.
   List<int> _idleBalls() {
     final rng = Random();
     final balls = <int>{};
-    while (balls.length < 6) {
+    while (balls.length < 24) {
       balls.add(rng.nextInt(_game.whiteMax) + 1);
     }
     return balls.toList();
@@ -73,13 +74,15 @@ class _DrumScreenState extends State<DrumScreen> {
       _shuffled = _idleBalls();
     });
     var ticks = 0;
+    _phase = 0;
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 120), (t) {
+    _timer = Timer.periodic(const Duration(milliseconds: 90), (t) {
       ticks++;
       setState(() {
+        _phase++;
         _shuffled = _idleBalls();
-        // Reveal one ball every 6 ticks (~0.7s).
-        if (ticks % 6 == 0 && _revealed.length < target.length) {
+        // Reveal one ball every 8 ticks (~0.7s).
+        if (ticks % 8 == 0 && _revealed.length < target.length) {
           _revealed.add(target[_revealed.length]);
         }
       });
@@ -88,6 +91,26 @@ class _DrumScreenState extends State<DrumScreen> {
         setState(() => _spinning = false);
       }
     });
+  }
+
+  /// One ball inside the drum. Positions use a golden-angle spiral
+  /// so 24 balls fill the sphere; while spinning each ball bounces
+  /// on its own sine phase.
+  Widget _drumBall(int index, int number) {
+    const drumSize = 320.0;
+    const ballSize = 40.0;
+    final angle = index * 2.39996; // golden angle, radians
+    final radius = 118 * sqrt((index + 0.5) / 24);
+    final bounce = _spinning ? sin(_phase * 0.9 + index * 1.7) * 10 : 0.0;
+    final sway = _spinning ? cos(_phase * 0.7 + index * 2.3) * 8 : 0.0;
+    final x = drumSize / 2 + radius * cos(angle) + sway - ballSize / 2;
+    final y = drumSize / 2 + radius * sin(angle) + bounce - ballSize / 2;
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 90),
+      left: x,
+      top: y,
+      child: Ball(number, size: ballSize),
+    );
   }
 
   @override
@@ -119,24 +142,85 @@ class _DrumScreenState extends State<DrumScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          // Drum: a ring of shuffling balls.
-          Container(
-            width: 280,
-            height: 280,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.indigo.shade50,
-              border: Border.all(color: Colors.indigo.shade200, width: 4),
-            ),
-            child: Center(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final n in _shuffled) Ball(n, size: 44),
-                ],
-              ),
+          // Glass drum: sphere with rim, highlight, stand, and 24
+          // numbered balls that bounce/shuffle while spinning.
+          SizedBox(
+            width: 320,
+            height: 356,
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                Container(
+                  width: 320,
+                  height: 320,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      center: const Alignment(-0.35, -0.4),
+                      radius: 1.05,
+                      colors: [
+                        Colors.white,
+                        Colors.indigo.shade50,
+                        Colors.indigo.shade100,
+                      ],
+                    ),
+                    border:
+                        Border.all(color: Colors.indigo.shade300, width: 6),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 12,
+                          offset: Offset(0, 6)),
+                    ],
+                  ),
+                  child: Stack(
+                    children: [
+                      for (var i = 0; i < _shuffled.length; i++)
+                        _drumBall(i, _shuffled[i]),
+                      // Glass highlight
+                      Positioned(
+                        left: 52,
+                        top: 34,
+                        child: Transform.rotate(
+                          angle: -0.6,
+                          child: Container(
+                            width: 110,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.55),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Stand
+                Positioned(
+                  bottom: 18,
+                  child: Container(
+                    width: 90,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: Colors.indigo.shade400,
+                      borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(6)),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  bottom: 0,
+                  child: Container(
+                    width: 180,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: Colors.indigo.shade600,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),

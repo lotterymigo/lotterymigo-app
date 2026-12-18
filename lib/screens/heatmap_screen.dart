@@ -42,6 +42,8 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
     final maxN = _showSpecial ? _game.specialMax : _game.whiteMax;
     final maxFreq =
         freq.values.isEmpty ? 1 : freq.values.reduce((a, b) => a > b ? a : b);
+    final minFreq =
+        freq.values.isEmpty ? 0 : freq.values.reduce((a, b) => a < b ? a : b);
     final sorted = freq.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
@@ -92,6 +94,36 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Text('Longest wait',
+                    style: TextStyle(fontSize: 11, color: Colors.blue)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Container(
+                    height: 10,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(5),
+                      gradient: LinearGradient(colors: [
+                        Colors.blue.shade700,
+                        Colors.blue.shade200,
+                        Colors.amber.shade100,
+                        Colors.orange.shade500,
+                        Colors.deepOrange.shade800,
+                      ]),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text('Most frequent',
+                    style:
+                        TextStyle(fontSize: 11, color: Colors.deepOrange)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
@@ -111,12 +143,16 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                       itemBuilder: (context, i) {
                         final n = i + 1;
                         final count = freq[n] ?? 0;
-                        final heat = maxFreq == 0 ? 0.0 : count / maxFreq;
+                        // Normalize across the actual min..max range.
+                        // count/maxFreq put every tile at 0.8-1.0, so
+                        // all tiles rendered the same saturated red.
+                        final heat = maxFreq == minFreq
+                            ? 0.5
+                            : (count - minFreq) / (maxFreq - minFreq);
                         return Container(
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: Color.lerp(Colors.blue.shade50,
-                                Colors.red.shade600, heat),
+                            color: _heatColor(heat),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -125,7 +161,7 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: heat > 0.6
+                              color: (heat < 0.28 || heat > 0.72)
                                   ? Colors.white
                                   : Colors.black87,
                             ),
@@ -154,6 +190,26 @@ class _HeatmapScreenState extends State<HeatmapScreen> {
         ],
       ),
     );
+  }
+
+  /// Blue (longest wait) -> pale -> amber -> orange -> deep orange
+  /// (most frequent), by normalized frequency 0..1.
+  Color _heatColor(double heat) {
+    const stops = <double>[0.0, 0.35, 0.55, 0.8, 1.0];
+    final colors = <Color>[
+      Colors.blue.shade700,
+      Colors.blue.shade200,
+      Colors.amber.shade100,
+      Colors.orange.shade500,
+      Colors.deepOrange.shade800,
+    ];
+    for (var i = 1; i < stops.length; i++) {
+      if (heat <= stops[i]) {
+        final t = (heat - stops[i - 1]) / (stops[i] - stops[i - 1]);
+        return Color.lerp(colors[i - 1], colors[i], t)!;
+      }
+    }
+    return colors.last;
   }
 
   Widget _topList(String title, List<MapEntry<int, int>> entries,

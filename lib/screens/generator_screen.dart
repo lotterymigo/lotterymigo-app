@@ -24,7 +24,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
   Map<String, GameData>? _games;
   String _gameKey = 'POWERBALL';
   List<List<int>> _sets = [];
-  String _mode = 'random'; // random | frequent
+  String _mode = 'random'; // random | frequent | longest | mix | balanced
 
   @override
   void initState() {
@@ -49,19 +49,29 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
   /// [poolSize] entries, weighted by how often each was drawn. Sampling
   /// (instead of always taking the top 5) means each generated set is
   /// different — the old version returned the identical set 5 times.
-  List<int> _weightedPick(
-      Map<int, int> freq, int poolSize, int count, Random rng) {
-    final pool = freq.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+  List<int> _weightedPick(Map<int, int> freq, int poolSize, int count,
+      Random rng,
+      {bool leastFirst = false, Set<int> exclude = const {}}) {
+    final pool = freq.entries.where((e) => !exclude.contains(e.key)).toList()
+      ..sort((a, b) => leastFirst
+          ? a.value.compareTo(b.value)
+          : b.value.compareTo(a.value));
     final candidates = pool.take(poolSize).toList();
+    // Weight: frequent mode weights by count; longest-wait weights by
+    // inverse count so the least-drawn are favoured but sets still vary.
+    final maxCount = candidates.isEmpty
+        ? 1
+        : candidates.map((e) => e.value).reduce((a, b) => a > b ? a : b);
+    int weightOf(MapEntry<int, int> e) =>
+        leastFirst ? (maxCount - e.value + 1) : e.value;
     final picked = <int>[];
     while (picked.length < count && candidates.isNotEmpty) {
       final totalWeight =
-          candidates.fold<int>(0, (sum, e) => sum + e.value);
+          candidates.fold<int>(0, (sum, e) => sum + weightOf(e));
       var roll = rng.nextInt(totalWeight);
       var index = 0;
-      while (roll >= candidates[index].value) {
-        roll -= candidates[index].value;
+      while (roll >= weightOf(candidates[index])) {
+        roll -= weightOf(candidates[index]);
         index++;
       }
       picked.add(candidates.removeAt(index).key);
@@ -78,6 +88,84 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     return [...whites, special];
   }
 
+  List<int> _longestSet(Random rng) {
+    final wf = _game.whiteFrequency();
+    final sf = _game.specialFrequency();
+    if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
+    final whites =
+        _weightedPick(wf, 15, 5, rng, leastFirst: true)..sort();
+    final special = _weightedPick(sf, 5, 1, rng, leastFirst: true).first;
+    return [...whites, special];
+  }
+
+  /// 3 hot (most frequent) + 2 cold (longest wait) whites.
+  List<int> _mixSet(Random rng) {
+    final wf = _game.whiteFrequency();
+    final sf = _game.specialFrequency();
+    if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
+    final hot = _weightedPick(wf, 15, 3, rng);
+    final cold =
+        _weightedPick(wf, 15, 2, rng, leastFirst: true, exclude: hot.toSet());
+    final whites = [...hot, ...cold]..sort();
+    final special = _weightedPick(sf, 5, 1, rng).first;
+    return [...whites, special];
+  }
+
+  /// One white from each of 5 equal number ranges (low to high),
+  /// weighted by frequency inside the range, so sets spread out.
+  List<int> _balancedSet(Random rng) {
+    final wf = _game.whiteFrequency();
+    final sf = _game.specialFrequency();
+    if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
+    final whites = <int>[];
+    final rangeSize = _game.whiteMax / 5;
+    for (var band = 0; band < 5; band++) {
+      final lo = (band * rangeSize).floor() + 1;
+      final hi = band == 4 ? _game.whiteMax : ((band + 1) * rangeSize).floor();
+      final bandFreq = Map<int, int>.fromEntries(
+          wf.entries.where((e) => e.key >= lo && e.key <= hi));
+      if (bandFreq.isEmpty) {
+        whites.add(lo + rng.nextInt(hi - lo + 1));
+      } else {
+        whites.add(_weightedPick(bandFreq, bandFreq.length, 1, rng).first);
+      }
+    }
+    whites.sort();
+    final special = _weightedPick(sf, 5, 1, rng).first;
+    return [...whites, special];
+  }
+
+  List<int> _setForMode(Random rng) {
+    switch (_mode) {
+      case 'frequent':
+        return _frequentSet(rng);
+      case 'longest':
+        return _longestSet(rng);
+      case 'mix':
+        return _mixSet(rng);
+      case 'balanced':
+        return _balancedSet(rng);
+      default:
+        return _randomSet(rng);
+    }
+  }
+
+  static const _modeNotes = <String, String>{
+    'frequent':
+        '"Seen more often" = most frequently drawn balls in the loaded '
+            'archive. It does not make a win more likely.',
+    'longest':
+        '"Longest wait" = least frequently drawn balls in the loaded '
+            'archive. Being "due" is a myth — it does not make a win '
+            'more likely.',
+    'mix':
+        '"Hot + Cold mix" = 3 most frequent + 2 longest-wait balls. '
+            'It does not make a win more likely.',
+    'balanced':
+        '"Balanced" = one ball from each number range, low to high. '
+            'It does not make a win more likely.',
+  };
+
   void _generate() {
     final rng = Random();
     final sets = <List<int>>[];
@@ -86,8 +174,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     // Always produce 5 distinct sets, whichever mode is selected.
     while (sets.length < 5 && attempts < 100) {
       attempts++;
-      final set =
-          _mode == 'frequent' ? _frequentSet(rng) : _randomSet(rng);
+      final set = _setForMode(rng);
       if (seen.add(set.join(','))) sets.add(set);
     }
     setState(() => _sets = sets);
@@ -151,6 +238,12 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
                       DropdownMenuItem(
                           value: 'frequent',
                           child: Text('Seen more often')),
+                      DropdownMenuItem(
+                          value: 'longest', child: Text('Longest wait')),
+                      DropdownMenuItem(
+                          value: 'mix', child: Text('Hot + Cold mix')),
+                      DropdownMenuItem(
+                          value: 'balanced', child: Text('Balanced')),
                     ],
                     onChanged: (v) => setState(() {
                       _mode = v!;
@@ -166,14 +259,13 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
             icon: const Icon(Icons.casino),
             label: const Text('Generate 5 sets'),
           ),
-          if (_mode == 'frequent')
-            const Padding(
-              padding: EdgeInsets.all(8),
+          if (_modeNotes.containsKey(_mode))
+            Padding(
+              padding: const EdgeInsets.all(8),
               child: Text(
-                '"Seen more often" = the most frequently drawn balls in the '
-                'loaded archive. It does not make a win more likely.',
+                _modeNotes[_mode]!,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 12),
               ),
             ),
           Expanded(
