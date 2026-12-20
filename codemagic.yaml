@@ -24,7 +24,8 @@
 #  - ios-workflow: builds an .ipa on Codemagic's Mac. Needs iOS signing set up.
 #  - android-workflow: builds an .aab (Play Store) AND an .apk (quick test
 #    install on an Android phone).
-# Both run `flutter analyze` first and fail the build if it is not clean.
+#  - web-workflow: builds Flutter web preview (lotterymigo-web.zip artifact).
+# All run `flutter analyze` and fail the build if it is not clean.
 
 workflows:
   ios-workflow:
@@ -74,3 +75,25 @@ workflows:
     artifacts:
       - build/app/outputs/bundle/release/*.aab
       - build/app/outputs/flutter-apk/*.apk
+
+  web-workflow:
+    name: Web Preview
+    max_build_duration: 60
+    environment:
+      flutter: stable
+    scripts:
+      - name: Enable web
+        script: flutter config --enable-web
+      - name: Get packages
+        script: flutter pub get
+      - name: Analyze
+        script: flutter analyze
+      - name: Build web
+        script: flutter build web --release
+      - name: Zip web build
+        script: |
+          cd build/web
+          zip -r ../../lotterymigo-web.zip .
+    artifacts:
+      - lotterymigo-web.zip
+      - build/web/index.html
