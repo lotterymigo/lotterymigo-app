@@ -29,6 +29,8 @@
 workflows:
   ios-workflow:
     name: iOS
+    integrations:
+      app_store_connect: lotterymigo_asc
     max_build_duration: 60
     environment:
       ios_signing:
