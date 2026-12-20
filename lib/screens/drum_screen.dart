@@ -1,264 +1,331 @@
-// Drum: animated draw simulation (like the website's physics drum, but a
-// simple animated reveal here — no fake physics claims). Balls shuffle on
-// screen, then settle one by one into the winning set.
+// Drum: 3D-looking glass blower. CustomPainter sphere with radial
+// shading, specular highlight, metal stand/chute, and ~30 numbered balls
+// with simple physics (gravity, air jets while spinning, wall + ball
+// collisions, depth scaling). Selected balls eject one by one to the tray.
 
-import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data_service.dart';
 import '../models.dart';
 import '../widgets.dart';
 
+class _PhysBall {
+  Offset pos;
+  Offset vel;
+  final int number;
+  final double depth; // 0 back .. 1 front
+  final Color tint;
+  _PhysBall(this.pos, this.vel, this.number, this.depth, this.tint);
+  double get radius => 15 + depth * 9;
+}
+
 class DrumScreen extends StatefulWidget {
   const DrumScreen({super.key});
-
   @override
   State<DrumScreen> createState() => _DrumScreenState();
 }
 
-class _DrumScreenState extends State<DrumScreen> {
+class _DrumScreenState extends State<DrumScreen>
+    with SingleTickerProviderStateMixin {
   Map<String, GameData>? _games;
   String _gameKey = 'POWERBALL';
   List<int> _revealed = [];
-  List<int> _shuffled = [];
   bool _spinning = false;
-  Timer? _timer;
-  int _phase = 0;
+  final _rng = Random();
+  final List<_PhysBall> _balls = [];
+  late final Ticker _ticker;
+  Duration _last = Duration.zero;
+  double _spinTime = 0;
+  List<int> _target = [];
+  int _ejectFlash = -1;
 
-  /// 24 distinct balls filling the drum, idle and spinning, so it
-  /// looks like a real lottery drum instead of an empty circle.
-  List<int> _idleBalls() {
-    final rng = Random();
-    final balls = <int>{};
-    while (balls.length < 24) {
-      balls.add(rng.nextInt(_game.whiteMax) + 1);
+  static const _tints = [
+    Color(0xFFFFFFFF), Color(0xFFFFF3E0), Color(0xFFE3F2FD),
+    Color(0xFFFCE4EC), Color(0xFFE8F5E9), Color(0xFFFFF8E1),
+  ];
+
+  GameData get _game => _games![_gameKey]!;
+
+  void _seedBalls() {
+    _balls.clear();
+    final nums = <int>{};
+    while (nums.length < 30) {
+      nums.add(_rng.nextInt(_game.whiteMax) + 1);
     }
-    return balls.toList();
+    var i = 0;
+    for (final n in nums) {
+      final a = _rng.nextDouble() * 2 * pi;
+      final r = sqrt(_rng.nextDouble()) * 0.72;
+      _balls.add(_PhysBall(
+        Offset(cos(a) * r, sin(a) * r * 0.8 + 0.15),
+        Offset((_rng.nextDouble() - .5) * .4, (_rng.nextDouble() - .5) * .4),
+        n, _rng.nextDouble(), _tints[i++ % _tints.length],
+      ));
+    }
+    _balls.sort((a, b) => a.depth.compareTo(b.depth));
   }
 
   @override
   void initState() {
     super.initState();
+    _ticker = createTicker(_tick)..start();
     DataService.loadDraws().then((r) {
       if (mounted) {
-        setState(() {
-          _games = r.games;
-          _shuffled = _idleBalls();
-        });
+        setState(() { _games = r.games; _seedBalls(); });
       }
     });
   }
 
   @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
+  void dispose() { _ticker.dispose(); super.dispose(); }
+
+  void _tick(Duration elapsed) {
+    if (_games == null || _balls.isEmpty) return;
+    var dt = (elapsed - _last).inMicroseconds / 1e6;
+    _last = elapsed;
+    if (dt <= 0 || dt > 0.05) dt = 0.016;
+    _step(dt);
+    if (mounted) setState(() {});
   }
 
-  GameData get _game => _games![_gameKey]!;
+  void _step(double dt) {
+    // Normalized drum space: unit circle.
+    if (_spinning) {
+      _spinTime += dt;
+      final idx = (_spinTime / 0.75).floor();
+      if (idx > _revealed.length && _revealed.length < _target.length) {
+        _revealed.add(_target[_revealed.length]);
+        _ejectFlash = _revealed.last;
+      }
+      if (_revealed.length >= _target.length && _spinTime > 5.2) {
+        _spinning = false;
+      }
+    }
+    for (final b in _balls) {
+      var v = b.vel;
+      // Gravity pulls down; air jets blast up while spinning.
+      v = Offset(v.dx, v.dy + 1.9 * dt);
+      if (_spinning) {
+        v = Offset(
+          v.dx + (_rng.nextDouble() - .5) * 7 * dt,
+          v.dy - (2.6 + _rng.nextDouble() * 3.2) * dt,
+        );
+      } else {
+        v = v * (1 - 0.6 * dt); // settle
+      }
+      var p = b.pos + v * dt;
+      final rr = 1 - b.radius / 160; // wall inside sphere
+      final d = p.distance;
+      if (d > rr) {
+        final n = p / d;
+        p = n * rr;
+        final dot = v.dx * n.dx + v.dy * n.dy;
+        if (dot > 0) v = (v - n * (2 * dot)) * 0.82; // bounce
+      }
+      b.pos = p; b.vel = v;
+    }
+    // Cheap ball-ball separation.
+    for (var i = 0; i < _balls.length; i++) {
+      for (var j = i + 1; j < _balls.length; j++) {
+        final a = _balls[i], c = _balls[j];
+        final delta = c.pos - a.pos;
+        final minD = (a.radius + c.radius) / 160;
+        final d = delta.distance;
+        if (d > 0 && d < minD) {
+          final push = delta / d * ((minD - d) / 2);
+          a.pos -= push; c.pos += push;
+          final tmp = a.vel; a.vel = c.vel * .9; c.vel = tmp * .9;
+        }
+      }
+    }
+  }
 
   void _spin() {
     if (_spinning) return;
-    final rng = Random();
     final whites = <int>{};
     while (whites.length < 5) {
-      whites.add(rng.nextInt(_game.whiteMax) + 1);
+      whites.add(_rng.nextInt(_game.whiteMax) + 1);
     }
     final sorted = whites.toList()..sort();
-    final target = [...sorted, rng.nextInt(_game.specialMax) + 1];
     setState(() {
-      _spinning = true;
+      _target = [...sorted, _rng.nextInt(_game.specialMax) + 1];
       _revealed = [];
-      _shuffled = _idleBalls();
-    });
-    var ticks = 0;
-    _phase = 0;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 90), (t) {
-      ticks++;
-      setState(() {
-        _phase++;
-        _shuffled = _idleBalls();
-        // Reveal one ball every 8 ticks (~0.7s).
-        if (ticks % 8 == 0 && _revealed.length < target.length) {
-          _revealed.add(target[_revealed.length]);
-        }
-      });
-      if (_revealed.length >= target.length) {
-        t.cancel();
-        setState(() => _spinning = false);
+      _spinning = true;
+      _spinTime = 0;
+      _seedBalls();
+      for (final b in _balls) {
+        b.vel = Offset((_rng.nextDouble() - .5) * 2.4,
+            -1.2 - _rng.nextDouble() * 1.6);
       }
     });
-  }
-
-  /// One ball inside the drum. Positions use a golden-angle spiral
-  /// so 24 balls fill the sphere; while spinning each ball bounces
-  /// on its own sine phase.
-  Widget _drumBall(int index, int number) {
-    const drumSize = 320.0;
-    const ballSize = 40.0;
-    final angle = index * 2.39996; // golden angle, radians
-    final radius = 118 * sqrt((index + 0.5) / 24);
-    final bounce = _spinning ? sin(_phase * 0.9 + index * 1.7) * 10 : 0.0;
-    final sway = _spinning ? cos(_phase * 0.7 + index * 2.3) * 8 : 0.0;
-    final x = drumSize / 2 + radius * cos(angle) + sway - ballSize / 2;
-    final y = drumSize / 2 + radius * sin(angle) + bounce - ballSize / 2;
-    return AnimatedPositioned(
-      duration: const Duration(milliseconds: 90),
-      left: x,
-      top: y,
-      child: Ball(number, size: ballSize),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final games = _games;
     if (games == null) {
-      return const Scaffold(
-          body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return Scaffold(
       appBar: AppBar(title: const Text('Drum Draw')),
-      body: Column(
-        children: [
+      body: SingleChildScrollView(
+        child: Column(children: [
           const DisclaimerBanner(),
           Padding(
             padding: const EdgeInsets.all(12),
             child: DropdownButton<String>(
-              value: _gameKey,
-              isExpanded: true,
-              items: games.keys
-                  .map((k) => DropdownMenuItem(
-                      value: k, child: Text(games[k]!.displayName)))
-                  .toList(),
-              onChanged: (v) => setState(() {
-                _gameKey = v!;
-                _revealed = [];
-                _shuffled = _idleBalls();
+              value: _gameKey, isExpanded: true,
+              items: games.keys.map((k) => DropdownMenuItem(
+                  value: k, child: Text(games[k]!.displayName))).toList(),
+              onChanged: _spinning ? null : (v) => setState(() {
+                _gameKey = v!; _revealed = []; _seedBalls();
               }),
             ),
           ),
-          const SizedBox(height: 8),
-          // Glass drum: sphere with rim, highlight, stand, and 24
-          // numbered balls that bounce/shuffle while spinning.
           SizedBox(
-            width: 320,
-            height: 356,
-            child: Stack(
-              alignment: Alignment.topCenter,
-              children: [
-                Container(
-                  width: 320,
-                  height: 320,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      center: const Alignment(-0.35, -0.4),
-                      radius: 1.05,
-                      colors: [
-                        Colors.white,
-                        Colors.indigo.shade50,
-                        Colors.indigo.shade100,
-                      ],
-                    ),
-                    border:
-                        Border.all(color: Colors.indigo.shade300, width: 6),
-                    boxShadow: const [
-                      BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 12,
-                          offset: Offset(0, 6)),
-                    ],
-                  ),
-                  child: Stack(
-                    children: [
-                      for (var i = 0; i < _shuffled.length; i++)
-                        _drumBall(i, _shuffled[i]),
-                      // Glass highlight
-                      Positioned(
-                        left: 52,
-                        top: 34,
-                        child: Transform.rotate(
-                          angle: -0.6,
-                          child: Container(
-                            width: 110,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Stand
-                Positioned(
-                  bottom: 18,
-                  child: Container(
-                    width: 90,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: Colors.indigo.shade400,
-                      borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(6)),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 0,
-                  child: Container(
-                    width: 180,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: Colors.indigo.shade600,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-              ],
+            width: 340, height: 400,
+            child: CustomPaint(
+              painter: _DrumPainter(_balls, _spinning, _ejectFlash),
             ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 6,
-            alignment: WrapAlignment.center,
-            children: [
-              for (var i = 0; i < _revealed.length; i++)
-                Ball(_revealed[i],
-                    special: i == 5, size: 42, gameKey: _gameKey),
-              for (var i = _revealed.length; i < 6; i++)
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, alignment: WrapAlignment.center, children: [
+            for (var i = 0; i < _revealed.length; i++)
+              Ball(_revealed[i], special: i == 5, size: 44, gameKey: _gameKey),
+            for (var i = _revealed.length; i < 6; i++)
+              Container(width: 44, height: 44,
+                decoration: BoxDecoration(shape: BoxShape.circle,
+                    border: Border.all(color: Colors.grey.shade300))),
+          ]),
+          const SizedBox(height: 18),
           ElevatedButton.icon(
             onPressed: _spinning ? null : _spin,
-            icon: const Icon(Icons.play_arrow),
-            label: Text(_spinning ? 'Drawing…' : 'Spin the drum'),
+            icon: const Icon(Icons.air),
+            label: Text(_spinning ? 'Blowing…' : 'Start the blower'),
           ),
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text(
-              'A fun simulation only — drum results are random and have '
-              'nothing to do with real draws.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12),
-            ),
+            child: Text('A fun simulation only — drum results are random '
+                'and have nothing to do with real draws.',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
           ),
-        ],
+        ]),
       ),
     );
   }
+}
+
+class _DrumPainter extends CustomPainter {
+  final List<_PhysBall> balls;
+  final bool spinning;
+  final int ejectFlash;
+  _DrumPainter(this.balls, this.spinning, this.ejectFlash);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, 175);
+    const r = 160.0;
+    // Floor shadow
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, 382), width: 240, height: 26),
+      Paint()..color = Colors.black.withValues(alpha: .22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10));
+    // Metal stand legs + base
+    final metal = Paint()
+      ..shader = const LinearGradient(colors: [
+        Color(0xFF90A4AE), Color(0xFF455A64), Color(0xFF78909C)])
+          .createShader(Rect.fromLTWH(0, 300, size.width, 90));
+    for (final s in [-1.0, 1.0]) {
+      final leg = Path()
+        ..moveTo(center.dx + s * 55, 305)
+        ..lineTo(center.dx + s * 105, 378)
+        ..lineTo(center.dx + s * 82, 378)
+        ..lineTo(center.dx + s * 38, 312)..close();
+      canvas.drawPath(leg, metal);
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(center.dx, 380), width: 250, height: 18),
+          const Radius.circular(8)), metal);
+    // Back interior of glass sphere
+    canvas.drawCircle(center, r, Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.35, -0.45), radius: 1.15,
+        colors: const [Color(0xFF37474F), Color(0xFF16232B), Color(0xFF060B0F)],
+      ).createShader(Rect.fromCircle(center: center, radius: r)));
+    // Air jet streaks while blowing
+    if (spinning) {
+      final jet = Paint()..color = Colors.white.withValues(alpha: .10)
+        ..strokeWidth = 5..strokeCap = StrokeCap.round;
+      final rng = Random(DateTime.now().millisecondsSinceEpoch ~/ 90);
+      for (var i = 0; i < 14; i++) {
+        final x = center.dx + (rng.nextDouble() - .5) * 220;
+        final y = center.dy + 90 - rng.nextDouble() * 170;
+        canvas.drawLine(Offset(x, y + 34), Offset(x + (rng.nextDouble() - .5) * 24, y), jet);
+      }
+    }
+    canvas.save();
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: center, radius: r)));
+    for (final b in balls) {
+      final p = center + b.pos * r;
+      final br = b.radius;
+      // Drop shadow inside sphere
+      canvas.drawCircle(p + const Offset(3, 5), br,
+          Paint()..color = Colors.black.withValues(alpha: .35));
+      // Shaded ball: bright top-left, dark rim bottom-right
+      canvas.drawCircle(p, br, Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.45, -0.5), radius: 1.05,
+          colors: [Colors.white, b.tint, const Color(0xFF9E9E9E)],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: p, radius: br)));
+      if (b.number == ejectFlash && spinning) {
+        canvas.drawCircle(p, br + 3, Paint()
+          ..color = Colors.amber..style = PaintingStyle.stroke..strokeWidth = 3);
+      }
+      // Specular dot
+      canvas.drawCircle(p + Offset(-br * .38, -br * .42), br * .22,
+          Paint()..color = Colors.white.withValues(alpha: .95));
+      final tp = TextPainter(
+        text: TextSpan(text: '${b.number}', style: TextStyle(
+          color: Colors.black87, fontWeight: FontWeight.w800,
+          fontSize: br * .82)),
+        textDirection: TextDirection.ltr)..layout();
+      tp.paint(canvas, p - Offset(tp.width / 2, tp.height / 2));
+    }
+    canvas.restore();
+    // Glass front: sheen, highlight arc, rim
+    canvas.drawCircle(center, r, Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.5, -0.6), radius: 1.2,
+        colors: [Colors.white.withValues(alpha: .20),
+                 Colors.transparent, Colors.black.withValues(alpha: .28)],
+        stops: const [0.0, 0.55, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: r)));
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: r - 14),
+      pi * 0.95, pi * 0.55, false,
+      Paint()..color = Colors.white.withValues(alpha: .55)
+        ..style = PaintingStyle.stroke..strokeWidth = 10
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    canvas.drawCircle(center, r, Paint()
+      ..color = const Color(0xFFB0BEC5)
+      ..style = PaintingStyle.stroke..strokeWidth = 5);
+    // Top chute / cap where balls eject
+    final chute = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(center.dx, center.dy - r - 4),
+            width: 74, height: 34), const Radius.circular(10));
+    canvas.drawRRect(chute, metal);
+    canvas.drawRRect(chute, Paint()..color = Colors.black38
+      ..style = PaintingStyle.stroke..strokeWidth = 2);
+    canvas.drawCircle(Offset(center.dx, center.dy - r - 4), 11,
+        Paint()..color = spinning ? Colors.amber : const Color(0xFF263238));
+  }
+
+  @override
+  bool shouldRepaint(covariant _DrumPainter old) => true;
 }
