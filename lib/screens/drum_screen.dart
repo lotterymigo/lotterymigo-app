@@ -1,5 +1,5 @@
 // Drum: 3D-looking glass blower. CustomPainter sphere with radial
-// shading, specular highlight, metal stand/chute, and ~30 numbered balls
+// shading, specular highlight, metal stand/chute, and 14 numbered balls
 // with simple physics (gravity, air jets while spinning, wall + ball
 // collisions, depth scaling). Selected balls eject one by one to the tray.
 
@@ -34,7 +34,7 @@ class _DrumScreenState extends State<DrumScreen>
   String _gameKey = 'POWERBALL';
   List<int> _revealed = [];
   bool _spinning = false;
-  final _rng = Random();
+  final _rng = Random.secure();
   final List<_PhysBall> _balls = [];
   late final Ticker _ticker;
   Duration _last = Duration.zero;
@@ -51,8 +51,10 @@ class _DrumScreenState extends State<DrumScreen>
 
   void _seedBalls() {
     _balls.clear();
-    final nums = <int>{};
-    while (nums.length < 30) {
+    // 14 balls: readable, not crowded. Include target whites when spinning
+    // so ejected numbers are actually visible in the blower.
+    final nums = <int>{..._target.take(5)};
+    while (nums.length < 14) {
       nums.add(_rng.nextInt(_game.whiteMax) + 1);
     }
     var i = 0;
@@ -145,11 +147,12 @@ class _DrumScreenState extends State<DrumScreen>
 
   void _spin() {
     if (_spinning) return;
-    final whites = <int>{};
-    while (whites.length < 5) {
-      whites.add(_rng.nextInt(_game.whiteMax) + 1);
-    }
-    final sorted = whites.toList()..sort();
+    List<int> sorted;
+    do {
+      final pool = List<int>.generate(_game.whiteMax, (i) => i + 1)
+        ..shuffle(_rng);
+      sorted = pool.take(5).toList()..sort();
+    } while (sorted.join(',') == _target.take(5).join(','));
     setState(() {
       _target = [...sorted, _rng.nextInt(_game.specialMax) + 1];
       _revealed = [];
