@@ -63,7 +63,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
         ? 1
         : candidates.map((e) => e.value).reduce((a, b) => a > b ? a : b);
     int weightOf(MapEntry<int, int> e) =>
-        leastFirst ? (maxCount - e.value + 1) : e.value;
+        (sqrt(leastFirst ? (maxCount - e.value + 1) : e.value) * 10).ceil();
     final picked = <int>[];
     while (picked.length < count && candidates.isNotEmpty) {
       final totalWeight =
@@ -83,8 +83,8 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     final wf = _game.whiteFrequency();
     final sf = _game.specialFrequency();
     if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
-    final whites = _weightedPick(wf, 15, 5, rng)..sort();
-    final special = _weightedPick(sf, 5, 1, rng).first;
+    final whites = _weightedPick(wf, 25, 5, rng)..sort();
+    final special = _weightedPick(sf, 10, 1, rng).first;
     return [...whites, special];
   }
 
@@ -93,8 +93,8 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     final sf = _game.specialFrequency();
     if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
     final whites =
-        _weightedPick(wf, 15, 5, rng, leastFirst: true)..sort();
-    final special = _weightedPick(sf, 5, 1, rng, leastFirst: true).first;
+        _weightedPick(wf, 25, 5, rng, leastFirst: true)..sort();
+    final special = _weightedPick(sf, 10, 1, rng, leastFirst: true).first;
     return [...whites, special];
   }
 
@@ -103,11 +103,11 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     final wf = _game.whiteFrequency();
     final sf = _game.specialFrequency();
     if (wf.length < 5 || sf.isEmpty) return _randomSet(rng);
-    final hot = _weightedPick(wf, 15, 3, rng);
+    final hot = _weightedPick(wf, 25, 3, rng);
     final cold =
-        _weightedPick(wf, 15, 2, rng, leastFirst: true, exclude: hot.toSet());
+        _weightedPick(wf, 25, 2, rng, leastFirst: true, exclude: hot.toSet());
     final whites = [...hot, ...cold]..sort();
-    final special = _weightedPick(sf, 5, 1, rng).first;
+    final special = _weightedPick(sf, 10, 1, rng).first;
     return [...whites, special];
   }
 
@@ -131,7 +131,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
       }
     }
     whites.sort();
-    final special = _weightedPick(sf, 5, 1, rng).first;
+    final special = _weightedPick(sf, 10, 1, rng).first;
     return [...whites, special];
   }
 
@@ -167,15 +167,25 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
   };
 
   void _generate() {
-    final rng = Random();
+    final rng = Random.secure();
+    final previous = _sets.map((s) => s.join(',')).toSet();
     final sets = <List<int>>[];
-    final seen = <String>{};
     var attempts = 0;
-    // Always produce 5 distinct sets, whichever mode is selected.
-    while (sets.length < 5 && attempts < 100) {
+    // 5 distinct sets, low overlap (<=2 shared whites between any two),
+    // and never repeat a set from the previous batch. Relax overlap
+    // only if a narrow mode cannot satisfy it.
+    while (sets.length < 5 && attempts < 600) {
       attempts++;
       final set = _setForMode(rng);
-      if (seen.add(set.join(','))) sets.add(set);
+      final key = set.join(',');
+      if (previous.contains(key)) continue;
+      if (sets.any((s) => s.join(',') == key)) continue;
+      final maxOverlap = attempts < 300 ? 2 : 3;
+      final tooSimilar = sets.any((s) =>
+          s.take(5).toSet().intersection(set.take(5).toSet()).length >
+          maxOverlap);
+      if (tooSimilar) continue;
+      sets.add(set);
     }
     setState(() => _sets = sets);
   }
