@@ -14,11 +14,14 @@ import '../widgets.dart';
 
 class _PhysBall {
   Offset pos;
+  Offset prevPos; // for render interpolation between physics steps
   Offset vel;
   final int number;
   final double depth; // 0 back .. 1 front
+  final double phase; // smooth turbulence phase (no per-frame randomness)
   final Color tint;
-  _PhysBall(this.pos, this.vel, this.number, this.depth, this.tint);
+  _PhysBall(this.pos, this.vel, this.number, this.depth, this.phase, this.tint)
+      : prevPos = pos;
   double get radius => 15 + depth * 9;
 }
 
@@ -38,6 +41,11 @@ class _DrumScreenState extends State<DrumScreen>
   final List<_PhysBall> _balls = [];
   late final Ticker _ticker;
   Duration _last = Duration.zero;
+  double _accumulator = 0;
+  double _renderAlpha = 1;
+  double _time = 0;
+  double _air = 0; // eased blower strength 0..1
+  static const _fixedDt = 1 / 120; // fixed physics step: frame-rate independent
   double _spinTime = 0;
   List<int> _target = [];
   int _ejectFlash = -1;
@@ -59,12 +67,20 @@ class _DrumScreenState extends State<DrumScreen>
     }
     var i = 0;
     for (final n in nums) {
-      final a = _rng.nextDouble() * 2 * pi;
-      final r = sqrt(_rng.nextDouble()) * 0.72;
+      // Rejection-sample a spot that does not overlap existing balls,
+      // so the first frames do not pop apart.
+      Offset pos = Offset.zero;
+      for (var attempt = 0; attempt < 60; attempt++) {
+        final a = _rng.nextDouble() * 2 * pi;
+        final r = sqrt(_rng.nextDouble()) * 0.68;
+        pos = Offset(cos(a) * r, sin(a) * r * 0.8 + 0.12);
+        if (_balls.every((b) => (b.pos - pos).distance > 0.24)) break;
+      }
       _balls.add(_PhysBall(
-        Offset(cos(a) * r, sin(a) * r * 0.8 + 0.15),
-        Offset((_rng.nextDouble() - .5) * .4, (_rng.nextDouble() - .5) * .4),
-        n, _rng.nextDouble(), _tints[i++ % _tints.length],
+        pos,
+        Offset((_rng.nextDouble() - .5) * .3, (_rng.nextDouble() - .5) * .3),
+        n, _rng.nextDouble(), _rng.nextDouble() * 2 * pi,
+        _tints[i++ % _tints.length],
       ));
     }
     _balls.sort((a, b) => a.depth.compareTo(b.depth));
@@ -86,15 +102,27 @@ class _DrumScreenState extends State<DrumScreen>
 
   void _tick(Duration elapsed) {
     if (_games == null || _balls.isEmpty) return;
-    var dt = (elapsed - _last).inMicroseconds / 1e6;
+    var frameDt = (elapsed - _last).inMicroseconds / 1e6;
     _last = elapsed;
-    if (dt <= 0 || dt > 0.05) dt = 0.016;
-    _step(dt);
+    if (frameDt <= 0) return;
+    // Clamp long frames (tab switch / hitch) instead of one huge step.
+    if (frameDt > 1 / 30) frameDt = 1 / 30;
+    _accumulator += frameDt;
+    while (_accumulator >= _fixedDt) {
+      _step(_fixedDt);
+      _accumulator -= _fixedDt;
+    }
+    _renderAlpha = (_accumulator / _fixedDt).clamp(0.0, 1.0);
     if (mounted) setState(() {});
   }
 
   void _step(double dt) {
-    // Normalized drum space: unit circle.
+    // Normalized drum space: unit circle. Fixed dt => identical motion
+    // at 60Hz, 90Hz and 120Hz displays.
+    _time += dt;
+    // Ease blower on/off (exponential smoothing, frame-rate independent).
+    final targetAir = _spinning ? 1.0 : 0.0;
+    _air += (targetAir - _air) * (1 - exp(-3.0 * dt));
     if (_spinning) {
       _spinTime += dt;
       final idx = (_spinTime / 0.75).floor();
@@ -103,43 +131,69 @@ class _DrumScreenState extends State<DrumScreen>
         _ejectFlash = _revealed.last;
       }
       if (_revealed.length >= _target.length && _spinTime > 5.2) {
-        _spinning = false;
+        _spinning = false; // _air eases down, balls settle smoothly
       }
     }
     for (final b in _balls) {
+      b.prevPos = b.pos;
       var v = b.vel;
-      // Gravity pulls down; air jets blast up while spinning.
-      v = Offset(v.dx, v.dy + 1.9 * dt);
-      if (_spinning) {
+      // Gravity, reduced while air lifts the balls.
+      v = Offset(v.dx, v.dy + (1.9 - 1.1 * _air) * dt);
+      if (_air > 0.01) {
+        // Smooth deterministic turbulence (sines), not random jitter.
+        final sway = sin(_time * 2.1 + b.phase) +
+            0.5 * sin(_time * 3.7 + b.phase * 1.7);
+        final lift = 3.4 + 1.1 * sin(_time * 2.9 + b.phase * 2.3);
+        // Stronger lift low in the drum, gentler near the top.
+        final heightFactor = (0.75 - b.pos.dy).clamp(0.15, 1.4);
         v = Offset(
-          v.dx + (_rng.nextDouble() - .5) * 7 * dt,
-          v.dy - (2.6 + _rng.nextDouble() * 3.2) * dt,
+          v.dx + sway * 1.15 * _air * dt,
+          v.dy - lift * heightFactor * _air * dt,
         );
-      } else {
-        v = v * (1 - 0.6 * dt); // settle
       }
-      var p = b.pos + v * dt;
-      final rr = 1 - b.radius / 160; // wall inside sphere
-      final d = p.distance;
-      if (d > rr) {
-        final n = p / d;
-        p = n * rr;
+      // Frame-rate independent damping + soft speed cap.
+      v = v * exp(-(_spinning ? 0.35 : 0.9) * dt);
+      final speed = v.distance;
+      const maxSpeed = 2.2;
+      if (speed > maxSpeed) v = v * (maxSpeed / speed);
+      var pos = b.pos + v * dt;
+      final rr = 1 - b.radius / 160;
+      final d = pos.distance;
+      if (d > rr && d > 0) {
+        final n = pos / d;
+        pos = n * rr;
         final dot = v.dx * n.dx + v.dy * n.dy;
-        if (dot > 0) v = (v - n * (2 * dot)) * 0.82; // bounce
+        if (dot > 0) {
+          // Reflect normal component with restitution, keep most
+          // tangential motion so balls roll along the glass.
+          final normal = n * dot;
+          final tangent = v - normal;
+          v = tangent * 0.94 - normal * 0.68;
+        }
       }
-      b.pos = p; b.vel = v;
+      b.pos = pos;
+      b.vel = v;
     }
-    // Cheap ball-ball separation.
+    // Ball-ball: gentle positional correction + impulse only when
+    // approaching (no velocity swapping, which caused jitter).
     for (var i = 0; i < _balls.length; i++) {
       for (var j = i + 1; j < _balls.length; j++) {
         final a = _balls[i], c = _balls[j];
         final delta = c.pos - a.pos;
         final minD = (a.radius + c.radius) / 160;
         final d = delta.distance;
-        if (d > 0 && d < minD) {
-          final push = delta / d * ((minD - d) / 2);
-          a.pos -= push; c.pos += push;
-          final tmp = a.vel; a.vel = c.vel * .9; c.vel = tmp * .9;
+        if (d > 0.0001 && d < minD) {
+          final n = delta / d;
+          final push = n * ((minD - d) * 0.4);
+          a.pos -= push;
+          c.pos += push;
+          final rel = (c.vel - a.vel).dx * n.dx +
+              (c.vel - a.vel).dy * n.dy;
+          if (rel < 0) {
+            final impulse = n * (-rel * 0.72);
+            a.vel -= impulse;
+            c.vel += impulse;
+          }
         }
       }
     }
@@ -160,8 +214,8 @@ class _DrumScreenState extends State<DrumScreen>
       _spinTime = 0;
       _seedBalls();
       for (final b in _balls) {
-        b.vel = Offset((_rng.nextDouble() - .5) * 2.4,
-            -1.2 - _rng.nextDouble() * 1.6);
+        b.vel = Offset((_rng.nextDouble() - .5) * 1.2,
+            -0.5 - _rng.nextDouble() * 0.8);
       }
     });
   }
@@ -191,7 +245,7 @@ class _DrumScreenState extends State<DrumScreen>
           SizedBox(
             width: 340, height: 400,
             child: CustomPaint(
-              painter: _DrumPainter(_balls, _spinning, _ejectFlash),
+              painter: _DrumPainter(_balls, _air, _ejectFlash, _renderAlpha),
             ),
           ),
           const SizedBox(height: 8),
@@ -223,9 +277,10 @@ class _DrumScreenState extends State<DrumScreen>
 
 class _DrumPainter extends CustomPainter {
   final List<_PhysBall> balls;
-  final bool spinning;
+  final double air;
   final int ejectFlash;
-  _DrumPainter(this.balls, this.spinning, this.ejectFlash);
+  final double alpha; // interpolation between physics steps
+  _DrumPainter(this.balls, this.air, this.ejectFlash, this.alpha);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -260,8 +315,8 @@ class _DrumPainter extends CustomPainter {
         colors: const [Color(0xFF37474F), Color(0xFF16232B), Color(0xFF060B0F)],
       ).createShader(Rect.fromCircle(center: center, radius: r)));
     // Air jet streaks while blowing
-    if (spinning) {
-      final jet = Paint()..color = Colors.white.withValues(alpha: .10)
+    if (air > 0.02) {
+      final jet = Paint()..color = Colors.white.withValues(alpha: .10 * air)
         ..strokeWidth = 5..strokeCap = StrokeCap.round;
       final rng = Random(DateTime.now().millisecondsSinceEpoch ~/ 90);
       for (var i = 0; i < 14; i++) {
@@ -273,7 +328,7 @@ class _DrumPainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(Path()..addOval(Rect.fromCircle(center: center, radius: r)));
     for (final b in balls) {
-      final p = center + b.pos * r;
+      final p = center + Offset.lerp(b.prevPos, b.pos, alpha)! * r;
       final br = b.radius;
       // Drop shadow inside sphere
       canvas.drawCircle(p + const Offset(3, 5), br,
@@ -285,7 +340,7 @@ class _DrumPainter extends CustomPainter {
           colors: [Colors.white, b.tint, const Color(0xFF9E9E9E)],
           stops: const [0.0, 0.55, 1.0],
         ).createShader(Rect.fromCircle(center: p, radius: br)));
-      if (b.number == ejectFlash && spinning) {
+      if (b.number == ejectFlash && air > 0.05) {
         canvas.drawCircle(p, br + 3, Paint()
           ..color = Colors.amber..style = PaintingStyle.stroke..strokeWidth = 3);
       }
@@ -326,7 +381,7 @@ class _DrumPainter extends CustomPainter {
     canvas.drawRRect(chute, Paint()..color = Colors.black38
       ..style = PaintingStyle.stroke..strokeWidth = 2);
     canvas.drawCircle(Offset(center.dx, center.dy - r - 4), 11,
-        Paint()..color = spinning ? Colors.amber : const Color(0xFF263238));
+        Paint()..color = air > 0.05 ? Colors.amber : const Color(0xFF263238));
   }
 
   @override
